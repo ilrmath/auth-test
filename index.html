@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>認証防衛ゲーム：OTPと二要素認証</title>
+<style>
+body{
+  margin:0;
+  font-family:"Helvetica Neue",Arial,sans-serif;
+  background:linear-gradient(135deg,#e0f2fe,#f8fafc);
+  color:#0f172a;
+}
+.wrapper{max-width:1150px;margin:auto;padding:20px}
+.hero{
+  background:linear-gradient(135deg,#2563eb,#06b6d4);
+  color:white;border-radius:24px;padding:24px;
+  box-shadow:0 10px 25px #0002;
+}
+h1{margin:0;font-size:34px}
+.stage{
+  background:white;border-radius:22px;padding:22px;margin-top:20px;
+  box-shadow:0 8px 22px #0001;
+}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.card{
+  border:3px solid #e5e7eb;border-radius:18px;padding:16px;text-align:center;
+  cursor:pointer;background:#fff;transition:.2s;
+}
+.card:hover{transform:translateY(-4px)}
+.card.selected{border-color:#fde047;box-shadow:0 0 0 6px #fef08a88}
+.icon{font-size:42px}
+.resultArea{margin-top:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.auth{border-radius:18px;padding:16px;border:3px solid #cbd5e1;background:#f8fafc;min-height:170px}
+.safe{border-color:#22c55e;background:#dcfce7}
+.danger{border-color:#ef4444;background:#fee2e2}
+.partial{border-color:#f59e0b;background:#fef3c7}
+.label{
+  display:inline-block;padding:4px 10px;border-radius:999px;font-weight:bold;
+  font-size:13px;background:#e0f2fe;color:#0369a1;
+}
+.big{font-size:22px;font-weight:bold}
+.explain{
+  margin-top:16px;padding:18px;border-radius:18px;background:#f1f5f9;
+  border-left:8px solid #2563eb;
+}
+.score{
+  float:right;background:#111827;color:white;padding:10px 16px;
+  border-radius:999px;font-weight:bold;
+}
+button{
+  border:0;border-radius:999px;padding:12px 18px;background:#2563eb;
+  color:white;font-weight:bold;cursor:pointer;font-size:15px;
+}
+button:hover{filter:brightness(1.08)}
+.factorBox{
+  background:#f8fafc;
+  border:2px solid #e5e7eb;
+  border-radius:18px;
+  padding:16px;
+}
+.factorBox h3{margin:6px 0}
+.factorBox p{margin:6px 0}
+.phoneArea{
+  display:grid;
+  grid-template-columns:330px 1fr;
+  gap:24px;
+  align-items:center;
+}
+.phone{
+  width:310px;height:590px;background:#020617;border-radius:38px;padding:18px;
+  color:white;box-shadow:0 22px 45px #0f172a66;position:relative;
+  overflow:hidden;border:8px solid #111827;
+}
+.phone:before{
+  content:"";position:absolute;inset:0;
+  background:
+    radial-gradient(circle at 20% 10%,#38bdf855,transparent 30%),
+    radial-gradient(circle at 80% 0%,#a78bfa44,transparent 35%);
+}
+.phone-notch{
+  width:88px;height:22px;background:#000;border-radius:0 0 18px 18px;
+  margin:0 auto 16px;position:relative;z-index:1;
+}
+.app-header{
+  position:relative;z-index:1;background:#0f172a;border:1px solid #334155;
+  border-radius:20px;padding:16px;font-weight:bold;
+}
+.app-header small{display:block;color:#94a3b8;margin-top:4px}
+.otp-card{
+  position:relative;z-index:1;margin-top:24px;
+  background:linear-gradient(135deg,#1e293b,#0f172a);
+  border:1px solid #475569;border-radius:26px;padding:24px 14px;
+  text-align:center;box-shadow:inset 0 0 24px #38bdf822;
+}
+.account{color:#cbd5e1;font-size:13px;margin-bottom:10px}
+.phone-otp{
+  font-family:"Courier New",monospace;font-size:44px;letter-spacing:7px;
+  color:#86efac;text-shadow:0 0 18px #22c55e;
+}
+.code-hint{font-size:12px;color:#bae6fd;margin-top:8px}
+.circle-timer{position:relative;width:150px;height:150px;margin:34px auto 0;z-index:1}
+.circle-timer svg{width:150px;height:150px;transform:rotate(-90deg)}
+.circle-timer circle{fill:none;stroke-width:10}
+.circle-timer .bg{stroke:#334155}
+.circle-timer .fg{
+  stroke:#fde047;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:0;
+  transition:stroke-dashoffset 1s linear;filter:drop-shadow(0 0 8px #fde047);
+}
+.timer-center{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  flex-direction:column;font-weight:bold;
+}
+.timer-center span{font-size:38px}
+.timer-center small{color:#cbd5e1}
+.phone-footer{
+  position:relative;z-index:1;margin-top:28px;text-align:center;
+  font-size:13px;color:#94a3b8;
+}
+.otp-flash{animation:otpPop .45s ease}
+@keyframes otpPop{
+  0%{transform:scale(.85);opacity:.25;filter:blur(4px)}
+  60%{transform:scale(1.08);opacity:1;filter:blur(0)}
+  100%{transform:scale(1)}
+}
+@media(max-width:850px){
+  .phoneArea{grid-template-columns:1fr}
+  .phone{margin:auto}
+}
+</style>
+</head>
+
+<body>
+<div class="wrapper">
+
+<div class="score">Score: <span id="score">0</span></div>
+
+<section class="hero">
+  <h1>🛡️ 認証防衛ゲーム</h1>
+  <p>認証の3要素、OTP、二要素認証、攻撃ケース別の安全性をゲーム形式で確認しよう。</p>
+</section>
+
+<section class="stage">
+  <h2>Stage 1：認証の3要素</h2>
+  <div class="grid">
+    <div class="factorBox">
+      <div class="icon">🧠</div>
+      <h3>記憶</h3>
+      <p><strong>本人だけが知っている情報で確認する。</strong></p>
+      <p>例：パスワード、PIN、パスフレーズ</p>
+    </div>
+    <div class="factorBox">
+      <div class="icon">📱</div>
+      <h3>所持</h3>
+      <p><strong>本人だけが持っている物で確認する。</strong></p>
+      <p>例：スマホ、ICカード、トークン</p>
+    </div>
+    <div class="factorBox">
+      <div class="icon">🧬</div>
+      <h3>バイオメトリクス</h3>
+      <p><strong>本人の身体的特徴で確認する。</strong></p>
+      <p>例：指紋、顔、虹彩、静脈</p>
+    </div>
+  </div>
+</section>
+
+<section class="stage">
+  <h2>Stage 2：スマホトークンとOTP</h2>
+  <div class="phoneArea">
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="app-header">
+        🔐 Authenticator
+        <small>学校アカウント</small>
+      </div>
+
+      <div class="otp-card">
+        <div class="account">joho-user@school.jp</div>
+        <div id="otp" class="phone-otp">------</div>
+        <div class="code-hint">この6桁をログイン画面に入力</div>
+      </div>
+
+      <div class="circle-timer">
+        <svg viewBox="0 0 120 120">
+          <circle class="bg" cx="60" cy="60" r="52"></circle>
+          <circle id="circleFill" class="fg" cx="60" cy="60" r="52"></circle>
+        </svg>
+        <div class="timer-center">
+          <span id="timerNum">30</span>
+          <small>秒</small>
+        </div>
+      </div>
+
+      <div class="phone-footer">30秒ごとに新しいコードへ更新</div>
+    </div>
+
+    <div class="explain">
+      <h3>OTPとは？</h3>
+      <p>
+        <strong>OTP</strong> は <strong>One-Time Password</strong> の略で、
+        <strong>一度だけ使えるパスワード</strong>という意味です。
+      </p>
+      <p>
+        スマホアプリや専用トークンに表示される6桁程度の数字を、ログイン時に入力します。
+        一定時間で数字が変わるので、普通のパスワードのように長く使い回されません。
+      </p>
+      <p>
+        OTPは「スマホやトークンを持っていること」を確認するために使われるので、
+        認証の3要素では <span class="label">所持</span> に分類されます。
+      </p>
+      <div class="explain" style="background:#ecfeff;border-left-color:#06b6d4;">
+        <strong>二要素認証の例：</strong><br>
+        パスワード入力 → <span class="label">記憶</span><br>
+        スマホOTP入力 → <span class="label">所持</span><br>
+        異なる2種類の要素を使うので、二要素認証。
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="stage">
+  <h2>Stage 3：攻撃者の作戦を選ぶ</h2>
+  <div class="grid">
+    <div class="card" onclick="selectAttack('password',this)">
+      <div class="icon">👀</div>
+      <h3>パスワード盗み見</h3>
+      <p>入力中のパスワードを見られた</p>
+    </div>
+
+    <div class="card" onclick="selectAttack('otpPeek',this)">
+      <div class="icon">🔢👀</div>
+      <h3>OTP盗み見</h3>
+      <p>今表示中の6桁だけ見られた</p>
+    </div>
+
+    <div class="card" onclick="selectAttack('phone',this)">
+      <div class="icon">📱💥</div>
+      <h3>スマホ紛失</h3>
+      <p>認証アプリ入りスマホを落とした</p>
+    </div>
+
+    <div class="card" onclick="selectAttack('finger',this)">
+      <div class="icon">🧤</div>
+      <h3>指紋コピー</h3>
+      <p>指紋の跡を悪用された</p>
+    </div>
+
+    <div class="card" onclick="selectAttack('full',this)">
+      <div class="icon">🧨</div>
+      <h3>両方盗まれた</h3>
+      <p>パスワードもスマホも奪われた</p>
+    </div>
+  </div>
+</section>
+
+<section class="stage">
+  <h2>Stage 4：ケース別安全評価</h2>
+  <div id="resultArea" class="resultArea">
+    <div class="auth">攻撃カードを選ぶと結果が表示されます。</div>
+  </div>
+  <div id="explain" class="explain">ここに解説が出ます。</div>
+</section>
+
+<section class="stage">
+  <h2>Stage 5：二要素認証・二段階認証 分類クイズ</h2>
+  <p>
+    表示された認証例が、どれに当たるかを選びます。<br>
+    <strong>二要素認証</strong>＝異なる種類の要素を2つ使う。<br>
+    <strong>二段階認証</strong>＝2回以上チェックするが、要素の種類は同じでもよい。
+  </p>
+
+  <div class="explain" style="background:#fff7ed;border-left-color:#f97316;">
+    <div id="quizCase" class="big">問題を読み込み中...</div>
+    <p id="quizHint"></p>
+  </div>
+
+  <div class="grid" style="margin-top:16px;">
+    <div class="card" onclick="answerFinalQuiz('twoFactor', this)">
+      <div class="icon">🧠＋📱</div>
+      <h3>二要素認証</h3>
+      <p>異なる要素を2種類使う</p>
+    </div>
+
+    <div class="card" onclick="answerFinalQuiz('twoStep', this)">
+      <div class="icon">✅＋✅</div>
+      <h3>二段階認証</h3>
+      <p>2回以上チェックする</p>
+    </div>
+
+    <div class="card" onclick="answerFinalQuiz('other', this)">
+      <div class="icon">⚠️</div>
+      <h3>それ以外</h3>
+      <p>1要素だけ、または認証方式として不十分</p>
+    </div>
+  </div>
+
+  <div id="finalResult" class="explain">
+    答えを選んでください。
+  </div>
+
+  <button onclick="nextFinalQuiz()" style="margin-top:14px;">他の問題を出題</button>
+</section>
+
+</div>
+
+<script>
+let score=0;
+function addScore(n){
+  score+=n;
+  document.getElementById("score").textContent=score;
+}
+
+/* スマホOTP */
+let timeLeft=30;
+const circleLength=326.7;
+
+function refreshOTP(){
+  const otp=document.getElementById("otp");
+  otp.textContent=Math.floor(100000+Math.random()*900000);
+  otp.classList.remove("otp-flash");
+  void otp.offsetWidth;
+  otp.classList.add("otp-flash");
+  timeLeft=30;
+  document.getElementById("timerNum").textContent=timeLeft;
+  document.getElementById("circleFill").style.strokeDashoffset=0;
+}
+
+setInterval(()=>{
+  timeLeft--;
+  const ratio=timeLeft/30;
+  document.getElementById("timerNum").textContent=timeLeft;
+  document.getElementById("circleFill").style.strokeDashoffset=circleLength*(1-ratio);
+
+  if(timeLeft<=0){
+    refreshOTP();
+  }
+},1000);
+
+refreshOTP();
+
+/* ケース別安全評価 */
+const authMethods=[
+  {name:"パスワードのみ",icon:"🧠",type:"記憶だけ",key:"pass"},
+  {name:"スマホOTPのみ",icon:"📱",type:"所持だけ",key:"otp"},
+  {name:"指紋のみ",icon:"🧬",type:"バイオメトリクスだけ",key:"finger"},
+  {name:"パスワード + スマホOTP",icon:"🧠 + 📱",type:"二要素認証",key:"twofactor"},
+  {name:"指紋 + 顔認証",icon:"🧬 + 🧬",type:"二段階認証",key:"twostepBio"}
+];
+
+const attacks={
+  password:{
+    title:"パスワード盗み見",
+    explain:"パスワードのみなら突破されます。しかし、スマホOTPも必要なら、パスワードだけ盗まれてもログインできません。",
+    result:{pass:"danger",otp:"safe",finger:"safe",twofactor:"safe",twostepBio:"safe"}
+  },
+  otpPeek:{
+    title:"OTP盗み見",
+    explain:"今表示中の6桁は短時間で変わります。OTPだけでログインできる方式は危険ですが、パスワードも必要なら突破されにくいです。",
+    result:{pass:"safe",otp:"partial",finger:"safe",twofactor:"safe",twostepBio:"safe"}
+  },
+  phone:{
+    title:"スマホ紛失",
+    explain:"スマホOTPだけなら危険です。ただしパスワードも必要な二要素認証なら、スマホだけでは突破されにくいです。",
+    result:{pass:"safe",otp:"danger",finger:"safe",twofactor:"safe",twostepBio:"safe"}
+  },
+  finger:{
+    title:"指紋コピー",
+    explain:"バイオメトリクスは便利ですが、万能ではありません。生体だけより、記憶や所持と組み合わせる方が強くなります。",
+    result:{pass:"safe",otp:"safe",finger:"danger",twofactor:"safe",twostepBio:"partial"}
+  },
+  full:{
+    title:"パスワードもスマホも盗まれた",
+    explain:"二要素認証は強力ですが、必要な2要素が両方そろって盗まれた場合は危険です。絶対無敵ではありません。",
+    result:{pass:"danger",otp:"danger",finger:"safe",twofactor:"danger",twostepBio:"safe"}
+  }
+};
+
+function selectAttack(key,el){
+  document.querySelectorAll(".card").forEach(c=>c.classList.remove("selected"));
+  el.classList.add("selected");
+
+  const attack=attacks[key];
+  const area=document.getElementById("resultArea");
+  area.innerHTML="";
+
+  authMethods.forEach(method=>{
+    const state=attack.result[method.key];
+    let mark,text;
+
+    if(state==="safe"){
+      mark="✅ 防げる";
+      text="この攻撃だけでは突破されにくい。";
+    }else if(state==="danger"){
+      mark="❌ 突破される";
+      text="この方式だけだと危険。";
+    }else{
+      mark="⚠️ 条件次第";
+      text="すぐ入力された場合などは危険。時間切れなら無効。";
+    }
+
+    const div=document.createElement("div");
+    div.className="auth "+state;
+    div.innerHTML=`
+      <div class="icon">${method.icon}</div>
+      <h3>${method.name}</h3>
+      <span class="label">${method.type}</span>
+      <p class="big">${mark}</p>
+      <p>${text}</p>
+    `;
+    area.appendChild(div);
+  });
+
+  document.getElementById("explain").innerHTML=
+    `<strong>攻撃：</strong>${attack.title}<br>${attack.explain}`;
+
+  addScore(10);
+}
+
+/* Stage 5：分類クイズ */
+const finalQuizzes = [
+  {
+    caseText: "パスワード ＋ スマホOTP",
+    hint: "記憶 ＋ 所持",
+    answer: "twoFactor",
+    explain: "パスワードは記憶、スマホOTPは所持。異なる2要素なので、二要素認証です。"
+  },
+  {
+    caseText: "ICカード ＋ パスワード",
+    hint: "所持 ＋ 記憶",
+    answer: "twoFactor",
+    explain: "ICカードは所持、パスワードは記憶。異なる2要素なので、二要素認証です。"
+  },
+  {
+    caseText: "パスワード ＋ 指紋認証",
+    hint: "記憶 ＋ バイオメトリクス",
+    answer: "twoFactor",
+    explain: "パスワードは記憶、指紋はバイオメトリクス。異なる2要素なので、二要素認証です。"
+  },
+  {
+    caseText: "指紋認証 ＋ 顔認証",
+    hint: "バイオメトリクス ＋ バイオメトリクス",
+    answer: "twoStep",
+    explain: "2回チェックしているので二段階認証です。ただし、どちらもバイオメトリクスなので二要素認証とは区別します。"
+  },
+  {
+    caseText: "パスワード ＋ PIN",
+    hint: "記憶 ＋ 記憶",
+    answer: "twoStep",
+    explain: "どちらも本人が知っている情報なので、二要素認証ではありません。ただし2回チェックしているので二段階認証です。"
+  },
+  {
+    caseText: "秘密の質問 ＋ パスワード",
+    hint: "記憶 ＋ 記憶",
+    answer: "twoStep",
+    explain: "秘密の質問もパスワードも『本人だけが知っている情報』です。2回チェックしているので二段階認証ですが、二要素認証ではありません。"
+  },
+  {
+    caseText: "パスワードだけ",
+    hint: "記憶のみ",
+    answer: "other",
+    explain: "1つの要素しか使っていないので、二要素認証でも二段階認証でもありません。"
+  },
+  {
+    caseText: "顔認証だけ",
+    hint: "バイオメトリクスのみ",
+    answer: "other",
+    explain: "1つの要素だけなので、二要素認証でも二段階認証でもありません。"
+  },
+  {
+    caseText: "スマホOTPだけ",
+    hint: "所持のみ",
+    answer: "other",
+    explain: "スマホOTPは所持の確認ですが、これだけなら1要素のみです。二要素認証でも二段階認証でもありません。"
+  },
+  {
+    caseText: "ユーザーIDだけ",
+    hint: "本人確認の証拠としては弱い",
+    answer: "other",
+    explain: "ユーザーIDは『誰としてログインしたいか』を示す名前に近く、本人である証拠としては不十分です。"
+  },
+  {
+    caseText: "合言葉だけ",
+    hint: "記憶のみ",
+    answer: "other",
+    explain: "合言葉は記憶による確認ですが、1要素だけなので、二要素認証でも二段階認証でもありません。"
+  },
+  {
+    caseText: "メールアドレスを入力するだけ",
+    hint: "本人確認の証拠ではない",
+    answer: "other",
+    explain: "メールアドレスの入力だけでは、本人だけが知っている・持っている・本人自身である、という証拠になりません。"
+  },
+  {
+  caseText: "ID ＋ パスワード",
+  hint: "IDは『誰としてログインするか』を示す名前",
+  answer: "other",
+  explain: "IDは本人確認の証拠ではなく、『誰としてログインしたいか』を示す名前です。本人確認の証拠はパスワードだけなので、1要素扱いです。"
+  }
+];
+
+let finalQuizIndex = 0;
+let finalAnswered = false;
+
+function showFinalQuiz(){
+  const q = finalQuizzes[finalQuizIndex];
+
+  document.getElementById("quizCase").textContent =
+    `Q. ${q.caseText}`;
+  document.getElementById("quizHint").textContent =
+    `ヒント：${q.hint}`;
+  document.getElementById("finalResult").innerHTML =
+    "答えを選んでください。";
+
+  document.querySelectorAll(".card").forEach(c => c.classList.remove("selected"));
+  finalAnswered = false;
+}
+
+function answerFinalQuiz(choice, el){
+  if(finalAnswered) return;
+  finalAnswered = true;
+
+  document.querySelectorAll(".card").forEach(c => c.classList.remove("selected"));
+  el.classList.add("selected");
+
+  const q = finalQuizzes[finalQuizIndex];
+  const result = document.getElementById("finalResult");
+
+  if(choice === q.answer){
+    result.innerHTML = `✅ 正解！<br>${q.explain}`;
+    addScore(30);
+  }else{
+    result.innerHTML = `❌ 惜しい。<br>${q.explain}`;
+  }
+}
+
+function nextFinalQuiz(){
+  let next;
+  do{
+    next = Math.floor(Math.random() * finalQuizzes.length);
+  }while(next === finalQuizIndex && finalQuizzes.length > 1);
+
+  finalQuizIndex = next;
+  showFinalQuiz();
+}
+
+showFinalQuiz();
+</script>
+</body>
+</html>
